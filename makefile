@@ -70,6 +70,11 @@ endif
 
 src = $(wildcard src/*.cpp)
 obj = $(src:.cpp=.o) third_party/tinyfiledialogs.o
+ifeq ($(shell uname),Darwin)
+  # Brings the window to the front with keyboard focus at startup
+  obj += src/macos_activation.o
+  LDLIBS += -framework AppKit
+endif
 dep = $(obj:.o=.d)
 target = video-compare$(EXE)
 
@@ -92,6 +97,9 @@ all: $(target)
 
 third_party/tinyfiledialogs.o: third_party/tinyfiledialogs.c
 	$(CC) -c -O2 -o $@ $<
+
+src/macos_activation.o: src/macos_activation.mm src/macos_activation.h
+	$(CXX) $(CXXFLAGS) -fobjc-arc -c -o $@ $<
 
 $(target): $(obj)
 	$(CXX) -o $@ $^ $(LDLIBS)

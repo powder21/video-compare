@@ -3,6 +3,15 @@
 Notable changes in this fork of [pixop/video-compare](https://github.com/pixop/video-compare).
 Upstream releases keep their own date-stamped tags; this fork's own work is tagged `v1.x`.
 
+## v1.8.3 — 2026-12-03
+
+- **The window takes keyboard focus on macOS when launched from a terminal.**
+  The terminal used to keep the keyboard, so shortcuts did nothing until the
+  window was clicked, and the extra click could land on the progress bar. The
+  window now asks to become the active, key window once it exists, and again
+  after `-u` moves it into its own fullscreen Space, which had handed focus to
+  another application.
+
 ## v1.8.2 — 2026-11-13
 
 - **Screenshots include the reference video.** With `--ref`, `F` saves the

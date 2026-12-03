@@ -256,6 +256,9 @@ class Display {
   // the reference's frame at the same position, shown or not; empty without one
   std::string visual_ref_frame_number_;
   bool start_in_fullscreen_{false};
+  // Starting in fullscreen moves the window to its own Space, which drops the
+  // focus requested at creation; request it again once the window gets there
+  bool activate_after_fullscreen_{false};
   bool is_fullscreen_{false};
   bool subtraction_mode_{false};
   bool pending_verbose_print_{false};

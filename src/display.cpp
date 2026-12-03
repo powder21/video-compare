@@ -20,6 +20,7 @@
 #include "ffmpeg.h"
 #include "format_converter.h"
 #include "frame_metadata.h"
+#include "macos_activation.h"
 #include "png_saver.h"
 #include "tinyfiledialogs.h"
 #include "scope_window.h"
@@ -399,6 +400,8 @@ Display::Display(const int display_number,
   SDL_RenderClear(renderer_);
   SDL_RenderPresent(renderer_);
 
+  macos_activate_window(window_);
+
   SDL_GL_GetDrawableSize(window_, &drawable_width_, &drawable_height_);
   SDL_GetWindowSize(window_, &window_width_, &window_height_);
   window_aspect_ratio_ = static_cast<float>(window_width_) / static_cast<float>(std::max(1, window_height_));
@@ -468,6 +471,7 @@ Display::Display(const int display_number,
 
   if (start_in_fullscreen_) {
     set_fullscreen(true);
+    activate_after_fullscreen_ = true;
   }
 }
 
@@ -3440,6 +3444,11 @@ void Display::handle_event(const SDL_Event& event) {
         case SDL_WINDOWEVENT_DISPLAY_CHANGED:
 #endif
           handle_window_resize();
+
+          if (activate_after_fullscreen_ && is_fullscreen_) {
+            macos_activate_window(window_);
+            activate_after_fullscreen_ = false;
+          }
 
           if (pending_verbose_print_) {
             print_verbose_info();
