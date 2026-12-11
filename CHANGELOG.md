@@ -3,6 +3,17 @@
 Notable changes in this fork of [pixop/video-compare](https://github.com/pixop/video-compare).
 Upstream releases keep their own date-stamped tags; this fork's own work is tagged `v1.x`.
 
+## v1.9.1 — 2026-12-11
+
+- **Resuming playback after stepping a right video no longer stalls.** Every
+  pause→play transition re-decoded each stepped right video from its preceding
+  keyframe before playback started, 130–260 ms on a 1080p clip with 1 s
+  between keyframes and 200–450 ms with 10 s. With separate decoders that was
+  redundant: each pipeline already continues right after the frame it shows,
+  and frames set aside by backward steps are handed back first. The re-align
+  now runs only in single decoder mode, where a stepped right video has no
+  pipeline of its own. The stall dates back to v1.0.
+
 ## v1.9.0 — 2026-12-11
 
 - **In blink mode, clicking the progress bar seeks only the side on screen.**

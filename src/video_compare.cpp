@@ -1714,14 +1714,21 @@ void VideoCompare::compare() {
         timer_->reset();
       }
 
-      // When resuming playback after per-right stepping, the right video's
-      // pipeline may still be producing frames from the pre-step position
-      // (fast-path backward steps only manipulate the frame buffer, not the
-      // pipeline).  Re-align every stepped right video so the first popped
-      // frame matches the current display position.
+      // When resuming playback after per-right stepping in single decoder mode,
+      // a stepped right video has no pipeline of its own: its frames would come
+      // from the left's fan-out, at the left's position.  Re-align it so it
+      // decodes from its own position.
+      //
+      // With separate decoders nothing needs doing, and the re-align would cost
+      // a decode from the preceding keyframe on every resume (~250-400 ms on
+      // long-GOP 1080p).  Each side's pipeline already continues right after
+      // what it shows: forward steps pop from it in order, backward steps leave
+      // their frames in stepped_back_frames_, which pop_frame hands back before
+      // touching the pipeline, and a buffer left non-contiguous is flagged
+      // pipeline_needs_realign_ and fixed by pop_frame's align_pending_pipeline.
       {
         const bool now_playing = display_->get_play();
-        if (now_playing && !was_playing) {
+        if (now_playing && !was_playing && single_decoder_mode_) {
           for (auto& shift_pair : per_right_step_shifts_av) {
             const Side side = Side::Right(shift_pair.first);
             SideState& rs = side_states.at(side);
