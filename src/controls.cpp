@@ -24,7 +24,7 @@ static const std::vector<ControlSection> control_sections{
       {"E", "Re-center view around mouse position"},
       {"R", "Global re-center and reset zoom to 100% (x1)"},
       {"S", "Swap left and right video"},
-      {"O", "Toggle blink comparison: show one side at a time (arrows flip, 1/2 pick a side)"},
+      {"O", "Toggle blink comparison: show one side at a time (arrows flip, 1/2 pick a side, left-click seeks only the shown side; Ctrl+0 re-levels)"},
       {"Tab", "Cycle through right videos"},
       {"Q", "Hold to show the reference video (--ref) over both sides"},
       {"Q + +/-", "Step the reference video 1 frame forward/backward (Ctrl: 10, Alt: 100)"},

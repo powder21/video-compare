@@ -27,7 +27,7 @@
 
 namespace {
 
-enum class Scenario { Baseline, EventInjection, Seek, StillSeek, SyncMismatch, MultiRightSync, FrameNavigation, FrameStepping, FrameSteppingVfr, SharedFrameStepping, BufferForwardOnly, BufferPingPong, SeekBurstForward, SeekBurstMixed, CropCopy, InteractiveCrop, DynamicSwap, RightStep, RightStepPlay, CropPreview, MixedRateRights, RightStepEdges, RefOverlay, RefStep, CorruptInput, RefScreenshot };
+enum class Scenario { Baseline, EventInjection, Seek, StillSeek, SyncMismatch, MultiRightSync, FrameNavigation, FrameStepping, FrameSteppingVfr, SharedFrameStepping, BufferForwardOnly, BufferPingPong, SeekBurstForward, SeekBurstMixed, CropCopy, InteractiveCrop, DynamicSwap, RightStep, RightStepPlay, CropPreview, MixedRateRights, RightStepEdges, RefOverlay, RefStep, CorruptInput, RefScreenshot, BlinkSeek };
 
 std::atomic<int> events_pushed{0};
 std::atomic<bool> watchdog_fired{false};
@@ -95,6 +95,8 @@ const char* scenario_name(const Scenario scenario) {
       return "corrupt-input";
     case Scenario::RefScreenshot:
       return "ref-screenshot";
+    case Scenario::BlinkSeek:
+      return "blink-seek";
   }
   return "unknown";
 }
@@ -110,7 +112,7 @@ int watchdog_ticks_for(const Scenario scenario) {
   if (scenario == Scenario::CropCopy || scenario == Scenario::FrameStepping || scenario == Scenario::FrameSteppingVfr || scenario == Scenario::MixedRateRights || scenario == Scenario::SharedFrameStepping) {
     return 400;
   }
-  if (scenario == Scenario::InteractiveCrop || scenario == Scenario::RightStep || scenario == Scenario::RightStepPlay || scenario == Scenario::RightStepEdges || scenario == Scenario::RefStep) {
+  if (scenario == Scenario::InteractiveCrop || scenario == Scenario::RightStep || scenario == Scenario::RightStepPlay || scenario == Scenario::RightStepEdges || scenario == Scenario::RefStep || scenario == Scenario::BlinkSeek) {
     return 250;
   }
   return is_stress_scenario(scenario) ? 250 : 120;
@@ -303,6 +305,24 @@ class FrameProbe {
   std::vector<FrameState>& checkpoints_;
   const bool variable_;
 };
+
+void push_click(const int x, const int y) {
+  SDL_Event event{};
+  event.type = SDL_MOUSEBUTTONDOWN;
+  event.button.type = SDL_MOUSEBUTTONDOWN;
+  event.button.timestamp = SDL_GetTicks();
+  event.button.windowID = 0;
+  event.button.button = SDL_BUTTON_LEFT;
+  event.button.state = SDL_PRESSED;
+  event.button.clicks = 1;
+  event.button.x = x;
+  event.button.y = y;
+  if (SDL_PushEvent(&event) < 0) {
+    std::fprintf(stderr, "SDL_PushEvent(MOUSEBUTTONDOWN) failed: %s\n", SDL_GetError());
+  } else {
+    events_pushed.fetch_add(1);
+  }
+}
 
 void push_keyup(const SDL_Keycode key, const SDL_Scancode scancode, const Uint32 window_id) {
   SDL_Event event{};
@@ -1318,6 +1338,46 @@ void run_event_script_body(const Scenario scenario, CapturedOutput& captured_out
     sleep_ms(700);
     push_keydown(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, 0);
     sleep_ms(400);
+  } else if (scenario == Scenario::BlinkSeek) {
+    // Blink mode (O): a click seeks only the side on screen.  4 s clips at 25 fps,
+    // so a click at 3/4 of the width lands near frame 75 and 1/4 near frame 25.
+    FrameProbe probe(captured_out, checkpoints, false);
+    int width = 0;
+    int height = 0;
+    SDL_GetWindowSize(SDL_GetWindowFromID(first_sdl_window_id()), &width, &height);
+    auto near = [](const int index, const int target) { return std::abs(index - target) <= 1; };
+    auto idle = [](const FrameState& state) { return !state.playing && state.pending == 0; };
+
+    push_keydown(SDLK_SPACE, SDL_SCANCODE_SPACE, 0);
+    const auto base = probe.wait("initial pause", [&](const FrameState& state) {
+      return idle(state) && probe.index(state.left_pts) >= 5 && probe.index(state.left_pts) < 50 && state.left_pts == state.right_pts;
+    });
+    push_keydown(SDLK_o, SDL_SCANCODE_O, 0);
+    sleep_ms(200);
+    push_click(width * 3 / 4, height / 2);
+    const auto left_moved = probe.wait("left-only seek", [&](const FrameState& state) {
+      return idle(state) && near(probe.index(state.left_pts), 75) && state.right_pts == base.right_pts;
+    });
+    push_keydown(SDLK_2, SDL_SCANCODE_2, 0);
+    sleep_ms(200);
+    push_click(width / 4, height / 2);
+    const auto right_moved = probe.wait("right-only seek", [&](const FrameState& state) {
+      return idle(state) && near(probe.index(state.right_pts), 25) && state.left_pts == left_moved.left_pts;
+    });
+    const int offset = probe.index(right_moved.right_pts) - probe.index(right_moved.left_pts);
+    push_keydown(SDLK_o, SDL_SCANCODE_O, 0);
+    push_keydown(SDLK_SPACE, SDL_SCANCODE_SPACE, 0);
+    probe.wait("playback keeps the offset", [&](const FrameState& state) {
+      return state.playing && probe.index(state.left_pts) > probe.index(left_moved.left_pts) + 3;
+    }, false);
+    push_keydown(SDLK_SPACE, SDL_SCANCODE_SPACE, 0);
+    probe.wait("pause keeps the offset", [&](const FrameState& state) {
+      return idle(state) && probe.index(state.right_pts) - probe.index(state.left_pts) == offset;
+    });
+    push_keydown(SDLK_0, SDL_SCANCODE_0, 0, KMOD_CTRL);
+    probe.wait("Ctrl+0 levels", [&](const FrameState& state) {
+      return idle(state) && state.left_pts == state.right_pts;
+    });
   } else if (scenario == Scenario::CorruptInput) {
     // Frames 30-59 of the right clip cannot be split into NAL units. Playback must skip them and reach the clean tail.
     FrameProbe probe(captured_out, checkpoints, false);
@@ -1492,7 +1552,7 @@ int run_scenario(const Scenario scenario, const std::vector<std::string>& files)
   }
 
   const bool observe_frames = scenario == Scenario::FrameStepping || scenario == Scenario::FrameSteppingVfr || scenario == Scenario::SharedFrameStepping || scenario == Scenario::MixedRateRights ||
-                              scenario == Scenario::CorruptInput;
+                              scenario == Scenario::CorruptInput || scenario == Scenario::BlinkSeek;
   SDL_setenv("VIDEO_COMPARE_LOG_FRAME_STATE", observe_frames ? "1" : "0", 1);
   CapturedOutput captured_out;
   std::vector<FrameState> checkpoints;
@@ -2371,6 +2431,8 @@ int run_scenario(const Scenario scenario, const std::vector<std::string>& files)
     } else {
       std::printf("PASS right-step-edges: Ctrl+- -10, Alt++ stopped at the last frame with a reached-end notice, Ctrl+0 level\n");
     }
+  } else if (scenario == Scenario::BlinkSeek) {
+    std::printf("PASS blink-seek: clicks moved only the shown side, the offset held through playback, Ctrl+0 levelled\n");
   }
 
   if (exit_code == EXIT_SUCCESS) {
@@ -2407,6 +2469,7 @@ void print_usage(const char* argv0) {
   std::fprintf(stderr, "  %s ref-overlay LEFT RIGHT REF\n", argv0);
   std::fprintf(stderr, "  %s ref-step LEFT RIGHT REF\n", argv0);
   std::fprintf(stderr, "  %s corrupt-input LEFT CORRUPT_RIGHT\n", argv0);
+  std::fprintf(stderr, "  %s blink-seek LEFT RIGHT\n", argv0);
   std::fprintf(stderr, "  %s ref-screenshot LEFT RIGHT REF\n", argv0);
 }
 
@@ -2445,6 +2508,13 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
       }
       return run_scenario(Scenario::RefScreenshot, files);
+    }
+    if (name == "blink-seek") {
+      if (files.size() != 2) {
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
+      }
+      return run_scenario(Scenario::BlinkSeek, files);
     }
     if (name == "corrupt-input") {
       if (files.size() != 2) {

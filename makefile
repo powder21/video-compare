@@ -212,7 +212,11 @@ integration: $(integration_bin)
 	echo "Running $(integration_bin) ref-screenshot"; \
 	$$wrap ./$(integration_bin) ref-screenshot "$$media/seek_left_25.mp4" "$$media/seek_right_25.mp4" "$$media/ref_bars_25.mp4"; \
 	echo "Running $(integration_bin) corrupt-input"; \
-	$$wrap ./$(integration_bin) corrupt-input "$$media/seek_left_25.mp4" "$$media/corrupt_right_25.mp4"
+	$$wrap ./$(integration_bin) corrupt-input "$$media/seek_left_25.mp4" "$$media/corrupt_right_25.mp4"; \
+	echo "Running $(integration_bin) blink-seek"; \
+	$$wrap ./$(integration_bin) blink-seek "$$media/seek_left_25.mp4" "$$media/seek_right_25.mp4"; \
+	echo "Running $(integration_bin) blink-seek (single decoder)"; \
+	$$wrap ./$(integration_bin) blink-seek "$$media/seek_left_25.mp4" "$$media/seek_left_25.mp4"
 
 .PHONY: stress
 stress: $(integration_bin)

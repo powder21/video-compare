@@ -3,6 +3,18 @@
 Notable changes in this fork of [pixop/video-compare](https://github.com/pixop/video-compare).
 Upstream releases keep their own date-stamped tags; this fork's own work is tagged `v1.x`.
 
+## v1.9.0 — 2026-12-11
+
+- **In blink mode, clicking the progress bar seeks only the side on screen.**
+  The other side stays on its current frame, so two videos far apart in time
+  can be lined up with one click per side instead of `-t` or 100-frame steps.
+  The distance becomes that right video's step offset: playback and global
+  seeks keep it, `+`/`-` refine it, and `Ctrl+0` clears it. Like a normal
+  click seek, it lands on the preceding keyframe, so it takes about as long
+  (around 60 ms on a 1080p test clip with 10 s between keyframes).
+- Adds a `blink-seek` integration test, run on separate files and on one
+  shared decoder.
+
 ## v1.8.3 — 2026-12-03
 
 - **The window takes keyboard focus on macOS when launched from a terminal.**

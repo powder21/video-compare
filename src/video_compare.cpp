@@ -1476,7 +1476,7 @@ void VideoCompare::compare() {
       bool skip_update = false;
 
       // Commit the frame actually being browsed before any decode-level step.
-      if (frame_offset > 0 && (frame_navigation_delta != 0 || step_right_frames != 0 || display_->get_step_ref_frames() != 0)) {
+      if (frame_offset > 0 && (frame_navigation_delta != 0 || step_right_frames != 0 || display_->get_step_ref_frames() != 0 || display_->get_single_side_seek_seconds() >= 0.0F)) {
         const int browsed_offset = frame_offset;
         for (auto& pair : side_states) {
           auto& state = pair.second;
@@ -1655,6 +1655,63 @@ void VideoCompare::compare() {
       step_video(active_right, step_right_frames, display_->get_reset_right_offset());
       if (ref_side_.is_valid()) {
         step_video(ref_side_, display_->get_step_ref_frames(), display_->get_reset_ref_offset());
+      }
+
+      // Blink-mode click: seek only the side on screen and keep the other on its
+      // current frame.  The resulting distance goes into the active right video's
+      // step offset (or every right's, when the left moves), so playback, +/- and
+      // Ctrl+0 treat it like any other stepped offset.
+      const float single_side_seek_seconds = display_->get_single_side_seek_seconds();
+      if (single_side_seek_seconds >= 0.0F) {
+        // Choose the step offset that puts this right video's displayed raw PTS
+        // level with the left's current PTS.
+        auto level_right_with_left = [&](SideState& rs, const int64_t raw_pts) {
+          const size_t index = rs.side_.right_index();
+          per_right_step_shifts_av[index] = raw_pts - playback_timing::calculate_dynamic_time_shift(time_shift_.multiplier, raw_pts, true) - left.pts_ - time_shift_offset_av_time_;
+          refresh_step_timing(rs);
+        };
+        // Land on the first frame decoded after the preceding keyframe, as the
+        // global click seek does, instead of decoding on to the exact time: that
+        // runs every frame of the GOP through the filters and converter while the
+        // window is frozen, close to half a second for a 10 s 1080p GOP.  The
+        // offset is frozen to the frame actually reached, and +/- refine it.
+        constexpr int64_t kFirstDecodedFrame = INT64_MIN;
+
+        if (display_->get_single_side_seek_left()) {
+          std::map<Side, int64_t> right_raw_pts;
+          for (const auto& pair : side_states) {
+            if (pair.first.is_right() && !pair.second.frames_.empty()) {
+              right_raw_pts[pair.first] = pair.second.frames_.front()->pts;
+            }
+          }
+          if (partial_seek_video(LEFT, left, kFirstDecodedFrame, 0, single_side_seek_seconds + left.start_time_)) {
+            for (const auto& pair : right_raw_pts) {
+              level_right_with_left(side_states.at(pair.first), pair.second);
+            }
+            notify_step(string_sprintf("Left seeked to %s, right videos held", format_position(left.pts_ * AV_TIME_TO_SEC, true).c_str()));
+          } else {
+            notify_step("Left: unable to seek there");
+          }
+        } else {
+          SideState& rs = *right_ptr;
+          const size_t index = active_right.right_index();
+          // Placeholder until the landed frame is known; level_right_with_left
+          // replaces it.
+          const int64_t static_shift = static_cast<int64_t>(static_cast<double>(single_side_seek_seconds) / AV_TIME_TO_SEC) - left.pts_;
+          if (partial_seek_video(active_right, rs, kFirstDecodedFrame, static_shift, single_side_seek_seconds + rs.start_time_) && !rs.frames_.empty()) {
+            // Freeze the offset to the frame actually reached, not the requested time.
+            level_right_with_left(rs, rs.frames_.front()->pts);
+            const int64_t offset_frames = right_step_offset_in_frames(index, playback_timing::normalized_delta(rs.delta_pts_));
+            notify_step(string_sprintf("Right #%zu seeked to %s, left held (%s%lld frames)", index + 1, format_position(rs.frames_.front()->pts * AV_TIME_TO_SEC, true).c_str(),
+                                       offset_frames > 0 ? "+" : "", static_cast<long long>(offset_frames)));
+          } else {
+            notify_step(string_sprintf("Right #%zu: unable to seek there", index + 1));
+          }
+        }
+        frame_offset = 0;
+        forward_navigate_frames = 0;
+        skip_update = true;
+        timer_->reset();
       }
 
       // When resuming playback after per-right stepping, the right video's

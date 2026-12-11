@@ -271,6 +271,9 @@ class Display {
   int step_ref_frames_{0};
   bool reset_ref_offset_{false};
   bool seek_from_start_{false};
+  // Blink-mode click: seek only the side on screen, to this many seconds (-1 = none)
+  float single_side_seek_seconds_{-1.0F};
+  bool single_side_seek_left_{false};
   bool save_image_frames_{false};
   bool print_mouse_position_and_color_{false};
   bool print_image_similarity_metrics_{false};
@@ -623,6 +626,8 @@ class Display {
   bool get_swap_left_right() const;
   float get_seek_relative() const;
   bool get_seek_from_start() const;
+  float get_single_side_seek_seconds() const;
+  bool get_single_side_seek_left() const;
   int get_frame_buffer_offset_delta() const;
   int get_frame_navigation_delta() const;
   int get_step_right_frames() const;

@@ -3268,6 +3268,7 @@ void Display::update_playback_speed(const float playback_speed_level_delta) {
 void Display::begin_input_frame() {
   seek_relative_ = 0.0F;
   seek_from_start_ = false;
+  single_side_seek_seconds_ = -1.0F;
   frame_buffer_offset_delta_ = 0;
   frame_navigation_delta_ = 0;
   step_right_frames_ = 0;
@@ -3511,8 +3512,15 @@ void Display::handle_event(const SDL_Event& event) {
 
         selection_end_ = selection_start_;
       } else if (event_.button.button != SDL_BUTTON_RIGHT) {
-        seek_relative_ = static_cast<float>(mouse_x_) / static_cast<float>(window_width_);
-        seek_from_start_ = true;
+        if (blink_mode_ && !show_ref_) {
+          // Blink mode has exactly one side up; move only that one so two videos
+          // far apart in time can be lined up with a click.
+          single_side_seek_seconds_ = static_cast<float>(mouse_x_) / static_cast<float>(window_width_) * static_cast<float>(duration_);
+          single_side_seek_left_ = show_left_;
+        } else {
+          seek_relative_ = static_cast<float>(mouse_x_) / static_cast<float>(window_width_);
+          seek_from_start_ = true;
+        }
       }
       update_cursor();
       break;
@@ -3707,7 +3715,7 @@ void Display::handle_event(const SDL_Event& event) {
             blink_saved_show_right_ = show_right_;
             show_left_ = true;
             show_right_ = false;
-            notify_user("Blink mode: left/right arrows flip, O leaves");
+            notify_user("Blink mode: left/right arrows flip, click seeks the shown side only, O leaves");
           } else {
             show_left_ = blink_saved_show_left_;
             show_right_ = blink_saved_show_right_;
@@ -4149,6 +4157,14 @@ float Display::get_seek_relative() const {
 
 bool Display::get_seek_from_start() const {
   return seek_from_start_;
+}
+
+float Display::get_single_side_seek_seconds() const {
+  return single_side_seek_seconds_;
+}
+
+bool Display::get_single_side_seek_left() const {
+  return single_side_seek_left_;
 }
 
 int Display::get_frame_buffer_offset_delta() const {
